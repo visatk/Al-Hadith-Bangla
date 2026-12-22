@@ -68,6 +68,7 @@ import com.example.R
 import com.example.data.local.entity.BookEntity
 import com.example.data.local.entity.HadithEntity
 import com.example.data.local.entity.QuranReadingProgress
+import com.example.data.local.entity.ReaderPreferences
 import com.example.data.local.entity.ReadingProgressEntity
 import com.example.ui.components.IslamicGeometricDivider
 import com.example.ui.components.RubElHizbMedallion
@@ -89,6 +90,7 @@ fun HomeScreen(
     totalSurahs: Int,
     totalAyahs: Int,
     isSyncing: Boolean,
+    preferences: ReaderPreferences,
     readingProgress: ReadingProgressEntity?,
     quranReadingProgress: QuranReadingProgress?,
     onBookClick: (BookEntity) -> Unit,
@@ -181,6 +183,17 @@ fun HomeScreen(
                         }
                     }
                 }
+            }
+
+            // 1c. Daily Study Goal & Reading Comfort Card
+            item {
+                DailyStudyGoalCard(
+                    preferences = preferences,
+                    onTypographySettingsClick = onTypographySettingsClick,
+                    modifier = Modifier
+                        .widthIn(max = 1040.dp)
+                        .padding(horizontal = 16.dp)
+                )
             }
 
             // 2. Continue Reading Card (সর্বশেষ পঠিত হাদিস)
@@ -627,6 +640,77 @@ private fun AlQuranQuickAccessCard(
                     )
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun DailyStudyGoalCard(
+    preferences: ReaderPreferences,
+    onTypographySettingsClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val progressFraction = (preferences.dailyReadCount.toFloat() / preferences.dailyGoalCount.coerceAtLeast(1).toFloat())
+        .coerceIn(0f, 1f)
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(18.dp)
+            )
+            .testTag("daily_study_goal_card"),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        )
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "আজকের অধ্যয়ন লক্ষ্য • ${preferences.dailyReadCount.toBanglaDigits()}/${preferences.dailyGoalCount.toBanglaDigits()} পঠিত",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    )
+                    Text(
+                        text = "সক্রিয় থিম: ${preferences.themeMode.titleBn} • ${preferences.arabicFontStyle.titleBn} ও ${preferences.banglaFontStyle.titleBn}",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    )
+                }
+                AssistChip(
+                    onClick = onTypographySettingsClick,
+                    label = { Text("ফন্ট ও থিম") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Tune,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            androidx.compose.material3.LinearProgressIndicator(
+                progress = { progressFraction },
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(50))
+            )
         }
     }
 }

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.FindInPage
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
@@ -59,6 +60,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,12 +88,14 @@ import com.example.data.local.entity.SectionEntity
 import com.example.ui.components.RubElHizbMedallion
 import com.example.ui.components.ScholarHadithCard
 import com.example.ui.components.parseHexColor
+import com.example.ui.components.rememberScholarSpeechReader
 import com.example.ui.components.toBanglaDigits
 import com.example.ui.components.toEnglishDigits
 import com.example.ui.theme.AmiriArabicFontFamily
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.GoldLight
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 @Composable
@@ -651,15 +655,38 @@ private fun HadithChapterReaderPane(
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
+    val speechReader = rememberScholarSpeechReader()
+    var showInChapterSearch by remember(chapter.id) { mutableStateOf(false) }
+    var inChapterQuery by remember(chapter.id) { mutableStateOf("") }
+
+    val displayedHadiths = remember(hadiths, inChapterQuery) {
+        val q = inChapterQuery.trim().toEnglishDigits()
+        if (q.isBlank()) hadiths
+        else hadiths.filter { h ->
+            h.banglaText.contains(q, ignoreCase = true) ||
+                h.arabicText.contains(q, ignoreCase = true) ||
+                h.narratorBn.contains(q, ignoreCase = true) ||
+                h.hadithNumber.toString() == q
+        }
+    }
+
+    val estimatedReadingMinutes = remember(hadiths) {
+        val totalChars = hadiths.sumOf { it.banglaText.length + (it.arabicText.length / 2) }
+        (totalChars / 900).coerceAtLeast(1)
+    }
+
     val sectionMap = remember(sections) { sections.associateBy { it.id } }
     val bookmarkMap = remember(bookmarks) { bookmarks.associateBy { it.hadithId } }
     val showScrollToTop by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 3 }
     }
-    val chapterProgress by remember(hadiths.size) {
+    val currentVisibleIndex by remember {
+        derivedStateOf { (listState.firstVisibleItemIndex + 1).coerceAtLeast(1) }
+    }
+    val chapterProgress by remember(displayedHadiths.size) {
         derivedStateOf {
-            if (hadiths.isEmpty()) 0f
-            else ((listState.firstVisibleItemIndex + 1).toFloat() / hadiths.size.toFloat()).coerceIn(0.03f, 1f)
+            if (displayedHadiths.isEmpty()) 0f
+            else ((listState.firstVisibleItemIndex + 1).toFloat() / displayedHadiths.size.toFloat()).coerceIn(0.03f, 1f)
         }
     }
 
@@ -670,13 +697,23 @@ private fun HadithChapterReaderPane(
     }
 
     LaunchedEffect(hadiths, highlightedHadithId) {
-        if (hadiths.isNotEmpty()) {
-            val targetHadith = hadiths.firstOrNull { it.id == highlightedHadithId } ?: hadiths.first()
-            onHadithViewed(targetHadith)
+        if (hadiths.isNotEmpty() && highlightedHadithId != null) {
             val idx = hadiths.indexOfFirst { it.id == highlightedHadithId }
             if (idx >= 0) {
                 listState.animateScrollToItem(idx)
             }
+        }
+    }
+
+    // Real-time scroll position tracking for Hadith reading continuity & daily goal
+    LaunchedEffect(chapter.id, displayedHadiths) {
+        if (displayedHadiths.isNotEmpty()) {
+            snapshotFlow { listState.firstVisibleItemIndex }
+                .distinctUntilChanged()
+                .collect { firstIdx ->
+                    val safeIdx = firstIdx.coerceIn(0, displayedHadiths.lastIndex)
+                    onHadithViewed(displayedHadiths[safeIdx])
+                }
         }
     }
 
@@ -706,10 +743,12 @@ private fun HadithChapterReaderPane(
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "${book.titleBn} • অধ্যায় ${chapter.chapterNumber.toBanglaDigits()}",
+                                    text = "${book.titleBn} • হাদিস ${currentVisibleIndex.coerceAtMost(displayedHadiths.size.coerceAtLeast(1)).toBanglaDigits()}/${displayedHadiths.size.toBanglaDigits()} • ~${estimatedReadingMinutes.toBanglaDigits()} মি. পাঠ",
                                     style = MaterialTheme.typography.labelLarge.copy(
                                         color = MaterialTheme.colorScheme.primary
-                                    )
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = chapter.titleBn,
@@ -719,6 +758,19 @@ private fun HadithChapterReaderPane(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.semantics { heading() }
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    showInChapterSearch = !showInChapterSearch
+                                    if (!showInChapterSearch) inChapterQuery = ""
+                                },
+                                modifier = Modifier.testTag("reader_in_chapter_search_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = "এই অধ্যায়ে খুঁজুন",
+                                    tint = if (showInChapterSearch) GoldAccent else MaterialTheme.colorScheme.primary
                                 )
                             }
                             IconButton(
@@ -756,13 +808,37 @@ private fun HadithChapterReaderPane(
                             }
                         }
 
-                        AnimatedVisibility(visible = !isFocusMode && hadiths.size > 1) {
+                        AnimatedVisibility(visible = showInChapterSearch) {
+                            OutlinedTextField(
+                                value = inChapterQuery,
+                                onValueChange = { inChapterQuery = it },
+                                placeholder = { Text("এই অধ্যায়ে শব্দ, রাবী বা হাদিস নম্বর খুঁজুন…") },
+                                leadingIcon = {
+                                    Icon(imageVector = Icons.Default.Search, contentDescription = null)
+                                },
+                                trailingIcon = {
+                                    if (inChapterQuery.isNotEmpty()) {
+                                        IconButton(onClick = { inChapterQuery = "" }) {
+                                            Icon(imageVector = Icons.Default.Clear, contentDescription = "মুছুন")
+                                        }
+                                    }
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp)
+                                    .testTag("in_chapter_search_input")
+                            )
+                        }
+
+                        AnimatedVisibility(visible = !isFocusMode && displayedHadiths.size > 1) {
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 contentPadding = PaddingValues(top = 4.dp)
                             ) {
-                                items(hadiths.size, key = { hadiths[it].id }, contentType = { "hadith_jump_chip" }) { index ->
-                                    val h = hadiths[index]
+                                items(displayedHadiths.size, key = { displayedHadiths[it].id }, contentType = { "hadith_jump_chip" }) { index ->
+                                    val h = displayedHadiths[index]
                                     AssistChip(
                                         onClick = {
                                             coroutineScope.launch {
@@ -779,7 +855,7 @@ private fun HadithChapterReaderPane(
                         }
                     }
 
-                    if (hadiths.size > 1) {
+                    if (displayedHadiths.size > 1) {
                         LinearProgressIndicator(
                             progress = { chapterProgress },
                             color = MaterialTheme.colorScheme.primary,
@@ -792,8 +868,11 @@ private fun HadithChapterReaderPane(
                 }
             }
 
-            if (hadiths.isEmpty()) {
-                EmptyReaderPlaceholder("এই অধ্যায়ে এখনো কোনো হাদিস যুক্ত করা হয়নি")
+            if (displayedHadiths.isEmpty()) {
+                EmptyReaderPlaceholder(
+                    if (inChapterQuery.isNotBlank()) "এই অধ্যায়ে '$inChapterQuery' পাওয়া যায়নি"
+                    else "এই অধ্যায়ে এখনো কোনো হাদিস যুক্ত করা হয়নি"
+                )
             } else {
                 LazyColumn(
                     state = listState,
@@ -805,14 +884,15 @@ private fun HadithChapterReaderPane(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     items(
-                        count = hadiths.size,
-                        key = { hadiths[it].id },
+                        count = displayedHadiths.size,
+                        key = { displayedHadiths[it].id },
                         contentType = { "hadith_reader_item" }
                     ) { index ->
-                        val hadith = hadiths[index]
-                        val prevSectionId = if (index > 0) hadiths[index - 1].sectionId else null
+                        val hadith = displayedHadiths[index]
+                        val prevSectionId = if (index > 0) displayedHadiths[index - 1].sectionId else null
                         val section = if (hadith.sectionId != prevSectionId) sectionMap[hadith.sectionId] else null
                         val bookmark = bookmarkMap[hadith.id]
+                        val utteranceKey = "hadith_${hadith.id}"
 
                         Column(
                             modifier = Modifier
@@ -831,6 +911,14 @@ private fun HadithChapterReaderPane(
                                 savedCollectionName = bookmark?.collectionName,
                                 savedPersonalNote = bookmark?.personalNote,
                                 isHighlighted = highlightedHadithId == hadith.id,
+                                isSpeaking = speechReader.activeItemId == utteranceKey,
+                                onSpeakClick = {
+                                    speechReader.toggleSpeak(
+                                        itemId = utteranceKey,
+                                        titleBn = "${hadith.referenceBn}। ${hadith.narratorBn}",
+                                        banglaText = hadith.banglaText
+                                    )
+                                },
                                 onBookmarkClick = { onBookmarkClick(hadith) },
                                 onTopicClick = onTopicClick
                             )

@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.ContentCopy
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -67,6 +69,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
@@ -88,6 +91,8 @@ fun ScholarHadithCard(
     savedCollectionName: String? = null,
     savedPersonalNote: String? = null,
     isHighlighted: Boolean = false,
+    isSpeaking: Boolean = false,
+    onSpeakClick: (() -> Unit)? = null,
     onBookmarkClick: () -> Unit,
     onTopicClick: ((String) -> Unit)? = null,
     onOpenInReader: (() -> Unit)? = null,
@@ -222,7 +227,8 @@ fun ScholarHadithCard(
                 }
             }
 
-            // 4. Bangla Translation (Selectable for scholarly study, ergonomic line spacing)
+            // 4. Bangla Translation (Selectable for scholarly study, ergonomic line spacing + LineBreak.Paragraph)
+            val banglaAlign = if (preferences.justifyBanglaText) TextAlign.Justify else TextAlign.Start
             androidx.compose.foundation.text.selection.SelectionContainer {
                 Text(
                     text = hadith.banglaText,
@@ -230,8 +236,11 @@ fun ScholarHadithCard(
                         fontFamily = preferences.banglaFontStyle.fontFamily,
                         fontSize = preferences.banglaFontSizeSp.sp,
                         lineHeight = (preferences.banglaFontSizeSp * preferences.lineHeightMultiplier).sp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = banglaAlign,
+                        lineBreak = LineBreak.Paragraph
+                    ),
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
 
@@ -366,6 +375,22 @@ fun ScholarHadithCard(
                 )
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onSpeakClick != null) {
+                        IconButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSpeakClick()
+                            },
+                            modifier = Modifier.testTag("speak_button_${hadith.id}")
+                        ) {
+                            Icon(
+                                imageVector = if (isSpeaking) Icons.Default.StopCircle else Icons.AutoMirrored.Filled.VolumeUp,
+                                contentDescription = if (isSpeaking) "অডিও পাঠ বন্ধ করুন" else "হাদিস অডিও শুনুন",
+                                tint = if (isSpeaking) GoldAccent else MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+
                     if (onOpenInReader != null) {
                         IconButton(
                             onClick = {
@@ -488,6 +513,7 @@ fun ReaderTypographyBottomSheet(
     onToggleArabic: (Boolean) -> Unit,
     onToggleExplanation: (Boolean) -> Unit,
     onToggleTashkeel: (Boolean) -> Unit,
+    onToggleJustifyBangla: (Boolean) -> Unit = {},
     onThemeModeChange: (ReaderThemeMode) -> Unit,
     onArabicFontStyleChange: (ArabicFontStyle) -> Unit = {},
     onBanglaFontStyleChange: (BanglaFontStyle) -> Unit = {},
@@ -877,6 +903,11 @@ fun ReaderTypographyBottomSheet(
                 title = "পড়ার সময় স্ক্রিন চালু রাখুন",
                 checked = preferences.keepScreenOnWhileReading,
                 onCheckedChange = onToggleKeepScreenOn
+            )
+            SettingSwitchRow(
+                title = "বইয়ের মতো সমান প্রান্ত (Justified Paragraph)",
+                checked = preferences.justifyBanglaText,
+                onCheckedChange = onToggleJustifyBangla
             )
             SettingSwitchRow(
                 title = "আরবি ইবারত প্রদর্শন",

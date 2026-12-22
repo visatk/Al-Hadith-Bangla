@@ -31,11 +31,17 @@ class UserPreferencesRepository(private val context: Context) {
         val SHOW_TRANSLITERATION = booleanPreferencesKey("show_transliteration")
         val SHOW_EXPLANATION = booleanPreferencesKey("show_explanation")
         val SHOW_TASHKEEL = booleanPreferencesKey("show_tashkeel")
+        val JUSTIFY_BANGLA_TEXT = booleanPreferencesKey("justify_bangla_text")
         val EYE_CARE_WARM_FILTER = floatPreferencesKey("eye_care_warm_filter")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on_reading")
         val THEME_MODE = stringPreferencesKey("reader_theme_mode")
         val ARABIC_FONT_STYLE = stringPreferencesKey("arabic_font_style")
         val BANGLA_FONT_STYLE = stringPreferencesKey("bangla_font_style")
+
+        // Daily Reading Tracker
+        val DAILY_READ_COUNT = intPreferencesKey("daily_read_count")
+        val DAILY_READ_DAY_KEY = intPreferencesKey("daily_read_day_of_year")
+        val DAILY_GOAL_COUNT = intPreferencesKey("daily_goal_count")
 
         // Fast Startup Sync Fingerprint
         val LAST_SYNC_FINGERPRINT = stringPreferencesKey("last_sync_fingerprint_v2")
@@ -44,6 +50,11 @@ class UserPreferencesRepository(private val context: Context) {
         val LAST_QURAN_SURAH_ID = intPreferencesKey("last_quran_surah_id")
         val LAST_QURAN_SURAH_NAME_BN = stringPreferencesKey("last_quran_surah_name_bn")
         val LAST_QURAN_AYAH_NUMBER = intPreferencesKey("last_quran_ayah_number")
+    }
+
+    private fun currentDayKey(): Int {
+        val cal = java.util.Calendar.getInstance()
+        return cal.get(java.util.Calendar.YEAR) * 1000 + cal.get(java.util.Calendar.DAY_OF_YEAR)
     }
 
     private val safeDataFlow = context.dataStore.data
@@ -68,6 +79,14 @@ class UserPreferencesRepository(private val context: Context) {
         val banglaFontStyle = runCatching { BanglaFontStyle.valueOf(banglaFontStr) }
             .getOrDefault(BanglaFontStyle.HIND_SILIGURI)
 
+        val todayKey = currentDayKey()
+        val storedDayKey = prefs[Keys.DAILY_READ_DAY_KEY] ?: todayKey
+        val dailyReadCount = if (storedDayKey == todayKey) {
+            (prefs[Keys.DAILY_READ_COUNT] ?: 0).coerceAtLeast(0)
+        } else {
+            0
+        }
+
         ReaderPreferences(
             arabicFontSizeSp = (prefs[Keys.ARABIC_FONT_SIZE] ?: 26f).coerceIn(20f, 40f),
             banglaFontSizeSp = (prefs[Keys.BANGLA_FONT_SIZE] ?: 17f).coerceIn(14f, 26f),
@@ -76,11 +95,14 @@ class UserPreferencesRepository(private val context: Context) {
             showTransliteration = prefs[Keys.SHOW_TRANSLITERATION] ?: false,
             showExplanation = prefs[Keys.SHOW_EXPLANATION] ?: true,
             showTashkeel = prefs[Keys.SHOW_TASHKEEL] ?: true,
+            justifyBanglaText = prefs[Keys.JUSTIFY_BANGLA_TEXT] ?: true,
             eyeCareWarmFilter = (prefs[Keys.EYE_CARE_WARM_FILTER] ?: 0.0f).coerceIn(0f, 0.28f),
             keepScreenOnWhileReading = prefs[Keys.KEEP_SCREEN_ON] ?: true,
             themeMode = themeMode,
             arabicFontStyle = arabicFontStyle,
-            banglaFontStyle = banglaFontStyle
+            banglaFontStyle = banglaFontStyle,
+            dailyReadCount = dailyReadCount,
+            dailyGoalCount = (prefs[Keys.DAILY_GOAL_COUNT] ?: 10).coerceIn(5, 100)
         )
     }
 
@@ -111,6 +133,16 @@ class UserPreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun incrementDailyReadCount() {
+        val today = currentDayKey()
+        context.dataStore.edit { prefs ->
+            val savedDay = prefs[Keys.DAILY_READ_DAY_KEY] ?: today
+            val currentCount = if (savedDay == today) (prefs[Keys.DAILY_READ_COUNT] ?: 0) else 0
+            prefs[Keys.DAILY_READ_DAY_KEY] = today
+            prefs[Keys.DAILY_READ_COUNT] = currentCount + 1
+        }
+    }
+
     suspend fun updateArabicFontSize(sizeSp: Float) {
         context.dataStore.edit { it[Keys.ARABIC_FONT_SIZE] = sizeSp.coerceIn(20f, 40f) }
     }
@@ -137,6 +169,10 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun toggleShowTashkeel(enabled: Boolean) {
         context.dataStore.edit { it[Keys.SHOW_TASHKEEL] = enabled }
+    }
+
+    suspend fun toggleJustifyBanglaText(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.JUSTIFY_BANGLA_TEXT] = enabled }
     }
 
     suspend fun updateEyeCareWarmFilter(intensity: Float) {

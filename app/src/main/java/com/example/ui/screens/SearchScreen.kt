@@ -308,6 +308,7 @@ fun SearchScreen(
                 }
             }
         } else {
+            val speechReader = com.example.ui.components.rememberScholarSpeechReader()
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -331,9 +332,18 @@ fun SearchScreen(
                         )
                     }
                     items(quranResults, key = { "ayah_${it.id}" }, contentType = { "search_ayah_card" }) { ayah ->
+                        val utteranceKey = "search_ayah_${ayah.id}"
                         QuranAyahCard(
                             ayah = ayah,
                             preferences = preferences,
+                            isSpeaking = speechReader.activeItemId == utteranceKey,
+                            onSpeakClick = {
+                                speechReader.toggleSpeak(
+                                    itemId = utteranceKey,
+                                    titleBn = "সূরা ${ayah.surahNameBn}, আয়াত ${ayah.ayahNumber.toBanglaDigits()}",
+                                    banglaText = ayah.banglaTranslation
+                                )
+                            },
                             onAyahClick = { onAyahClick(ayah) },
                             modifier = Modifier.widthIn(max = 780.dp)
                         )
@@ -356,12 +366,21 @@ fun SearchScreen(
                     }
                     items(hadithResults, key = { "hadith_${it.id}" }, contentType = { "search_hadith_card" }) { hadith ->
                         val bm = bookmarkMap[hadith.id]
+                        val utteranceKey = "search_hadith_${hadith.id}"
                         ScholarHadithCard(
                             hadith = hadith,
                             preferences = preferences,
                             isBookmarked = bm != null,
                             savedCollectionName = bm?.collectionName,
                             savedPersonalNote = bm?.personalNote,
+                            isSpeaking = speechReader.activeItemId == utteranceKey,
+                            onSpeakClick = {
+                                speechReader.toggleSpeak(
+                                    itemId = utteranceKey,
+                                    titleBn = "${hadith.referenceBn}। ${hadith.narratorBn}",
+                                    banglaText = hadith.banglaText
+                                )
+                            },
                             onBookmarkClick = { onBookmarkClick(hadith) },
                             onTopicClick = onTopicClick,
                             onOpenInReader = { onOpenHadithInReader(hadith) },

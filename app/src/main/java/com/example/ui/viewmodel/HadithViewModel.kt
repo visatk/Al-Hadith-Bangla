@@ -340,13 +340,19 @@ class HadithViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private val sessionReadItems = mutableSetOf<String>()
+
     fun markSurahAyahAsRead(surah: SurahEntity, ayahNumber: Int) {
+        val validAyah = ayahNumber.coerceIn(1, surah.totalVerses.coerceAtLeast(1))
         viewModelScope.launch {
             preferencesRepo.saveQuranReadingProgress(
                 surahId = surah.id,
                 surahNameBn = surah.nameBn,
-                ayahNumber = ayahNumber.coerceIn(1, surah.totalVerses.coerceAtLeast(1))
+                ayahNumber = validAyah
             )
+            if (sessionReadItems.add("ayah_${surah.id}_$validAyah")) {
+                preferencesRepo.incrementDailyReadCount()
+            }
         }
     }
 
@@ -456,6 +462,9 @@ class HadithViewModel(application: Application) : AndroidViewModel(application) 
         val chapter = _selectedChapter.value ?: return
         viewModelScope.launch {
             repository.recordReadingProgress(book, chapter, hadith)
+            if (sessionReadItems.add("hadith_${hadith.id}")) {
+                preferencesRepo.incrementDailyReadCount()
+            }
         }
     }
 
@@ -494,6 +503,10 @@ class HadithViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setShowTashkeel(show: Boolean) {
         viewModelScope.launch { preferencesRepo.toggleShowTashkeel(show) }
+    }
+
+    fun setJustifyBanglaText(justify: Boolean) {
+        viewModelScope.launch { preferencesRepo.toggleJustifyBanglaText(justify) }
     }
 
     fun setThemeMode(mode: ReaderThemeMode) {

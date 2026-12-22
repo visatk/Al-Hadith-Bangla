@@ -219,6 +219,7 @@ fun BookmarksScreen(
                 }
             }
         } else {
+            val speechReader = com.example.ui.components.rememberScholarSpeechReader()
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -228,12 +229,21 @@ fun BookmarksScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 items(filteredBookmarks, key = { it.hadith.id }) { item ->
+                    val utteranceKey = "bookmark_hadith_${item.hadith.id}"
                     ScholarHadithCard(
                         hadith = item.hadith,
                         preferences = preferences,
                         isBookmarked = true,
                         savedCollectionName = item.collectionName,
                         savedPersonalNote = item.personalNote,
+                        isSpeaking = speechReader.activeItemId == utteranceKey,
+                        onSpeakClick = {
+                            speechReader.toggleSpeak(
+                                itemId = utteranceKey,
+                                titleBn = "${item.hadith.referenceBn}। ${item.hadith.narratorBn}",
+                                banglaText = item.hadith.banglaText
+                            )
+                        },
                         onBookmarkClick = { onEditBookmark(item.hadith) },
                         onTopicClick = onTopicClick,
                         onOpenInReader = { onOpenHadithInReader(item.hadith) },

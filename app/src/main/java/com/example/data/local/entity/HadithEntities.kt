@@ -182,9 +182,13 @@ data class ReaderPreferences(
     val showTransliteration: Boolean = false,
     val showExplanation: Boolean = true,
     val showTashkeel: Boolean = true,
+    val justifyBanglaText: Boolean = true,
     val eyeCareWarmFilter: Float = 0.0f, // 0.0f..0.28f amber blue-light filter
     val keepScreenOnWhileReading: Boolean = true,
     val themeMode: ReaderThemeMode = ReaderThemeMode.MANUSCRIPT_LIGHT,
     val arabicFontStyle: ArabicFontStyle = ArabicFontStyle.AMIRI,
-    val banglaFontStyle: BanglaFontStyle = BanglaFontStyle.HIND_SILIGURI
+    val banglaFontStyle: BanglaFontStyle = BanglaFontStyle.HIND_SILIGURI,
+    val dailyReadCount: Int = 0,
+    val dailyGoalCount: Int = 10
 )
+

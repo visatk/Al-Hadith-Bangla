@@ -36,6 +36,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.FindInPage
 import androidx.compose.material.icons.filled.Fullscreen
@@ -43,6 +45,7 @@ import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -85,6 +88,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -98,6 +102,7 @@ import com.example.data.local.entity.SurahEntity
 import com.example.ui.components.IslamicGeometricDivider
 import com.example.ui.components.MushafVerseEndRosette
 import com.example.ui.components.RubElHizbMedallion
+import com.example.ui.components.rememberScholarSpeechReader
 import com.example.ui.components.stripArabicTashkeel
 import com.example.ui.components.toBanglaDigits
 import com.example.ui.components.toEnglishDigits
@@ -488,13 +493,36 @@ private fun SurahAyahReaderPane(
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
+    val speechReader = rememberScholarSpeechReader()
+    var showInSurahSearch by remember(surah.id) { mutableStateOf(false) }
+    var inSurahQuery by remember(surah.id) { mutableStateOf("") }
+
+    val displayedAyahs = remember(ayahs, inSurahQuery) {
+        val q = inSurahQuery.trim().toEnglishDigits()
+        if (q.isBlank()) ayahs
+        else ayahs.filter { a ->
+            a.banglaTranslation.contains(q, ignoreCase = true) ||
+                a.arabicText.contains(q, ignoreCase = true) ||
+                a.ayahNumber.toString() == q
+        }
+    }
+
     val showScrollToTop by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 4 }
     }
-    val surahProgress by remember(ayahs.size) {
+    val currentVisibleAyah by remember(displayedAyahs) {
         derivedStateOf {
-            if (ayahs.isEmpty()) 0f
-            else ((listState.firstVisibleItemIndex).coerceAtLeast(1).toFloat() / ayahs.size.toFloat()).coerceIn(0.03f, 1f)
+            if (displayedAyahs.isEmpty()) 1
+            else {
+                val idx = (listState.firstVisibleItemIndex - 1).coerceIn(0, displayedAyahs.lastIndex)
+                displayedAyahs[idx].ayahNumber
+            }
+        }
+    }
+    val surahProgress by remember(displayedAyahs.size) {
+        derivedStateOf {
+            if (displayedAyahs.isEmpty()) 0f
+            else ((listState.firstVisibleItemIndex).coerceAtLeast(1).toFloat() / displayedAyahs.size.toFloat()).coerceIn(0.03f, 1f)
         }
     }
 
@@ -514,13 +542,13 @@ private fun SurahAyahReaderPane(
     }
 
     // Persist reading position as the user scrolls through ayahs
-    LaunchedEffect(surah.id, ayahs) {
-        if (ayahs.isNotEmpty()) {
+    LaunchedEffect(surah.id, displayedAyahs) {
+        if (displayedAyahs.isNotEmpty()) {
             snapshotFlow { listState.firstVisibleItemIndex }
                 .distinctUntilChanged()
                 .collect { firstIndex ->
-                    val ayahIdx = (firstIndex - 1).coerceIn(0, ayahs.lastIndex)
-                    onAyahViewed(surah, ayahs[ayahIdx].ayahNumber)
+                    val ayahIdx = (firstIndex - 1).coerceIn(0, displayedAyahs.lastIndex)
+                    onAyahViewed(surah, displayedAyahs[ayahIdx].ayahNumber)
                 }
         }
     }
@@ -552,10 +580,12 @@ private fun SurahAyahReaderPane(
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "সূরা নং ${surah.id.toBanglaDigits()} • ${surah.revelationBn} • ${surah.totalVerses.toBanglaDigits()} আয়াত",
+                                    text = "সূরা ${surah.id.toBanglaDigits()} • ${surah.revelationBn} • আয়াত ${currentVisibleAyah.toBanglaDigits()}/${surah.totalVerses.toBanglaDigits()}",
                                     style = MaterialTheme.typography.labelLarge.copy(
                                         color = MaterialTheme.colorScheme.primary
-                                    )
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = "সূরা ${surah.nameBn} (${surah.meaningBn})",
@@ -568,14 +598,19 @@ private fun SurahAyahReaderPane(
                                 )
                             }
 
-                            Text(
-                                text = surah.nameAr,
-                                style = MaterialTheme.typography.displayMedium.copy(
-                                    fontFamily = preferences.arabicFontStyle.fontFamily,
-                                    fontSize = 22.sp,
-                                    color = MaterialTheme.colorScheme.primary
+                            IconButton(
+                                onClick = {
+                                    showInSurahSearch = !showInSurahSearch
+                                    if (!showInSurahSearch) inSurahQuery = ""
+                                },
+                                modifier = Modifier.testTag("quran_in_surah_search_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = "এই সূরায় খুঁজুন",
+                                    tint = if (showInSurahSearch) GoldAccent else MaterialTheme.colorScheme.primary
                                 )
-                            )
+                            }
 
                             IconButton(
                                 onClick = {
@@ -614,18 +649,42 @@ private fun SurahAyahReaderPane(
                             }
                         }
 
+                        AnimatedVisibility(visible = showInSurahSearch) {
+                            OutlinedTextField(
+                                value = inSurahQuery,
+                                onValueChange = { inSurahQuery = it },
+                                placeholder = { Text("এই সূরায় শব্দ বা আয়াত নম্বর খুঁজুন…") },
+                                leadingIcon = {
+                                    Icon(imageVector = Icons.Default.Search, contentDescription = null)
+                                },
+                                trailingIcon = {
+                                    if (inSurahQuery.isNotEmpty()) {
+                                        IconButton(onClick = { inSurahQuery = "" }) {
+                                            Icon(imageVector = Icons.Default.Clear, contentDescription = "মুছুন")
+                                        }
+                                    }
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp)
+                                    .testTag("in_surah_search_input")
+                            )
+                        }
+
                         // Quick Jump-to-Ayah Horizontal Chips
-                        AnimatedVisibility(visible = !isFocusMode && ayahs.size > 1) {
+                        AnimatedVisibility(visible = !isFocusMode && displayedAyahs.size > 1) {
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 contentPadding = PaddingValues(top = 4.dp)
                             ) {
                                 items(
-                                    count = ayahs.size,
-                                    key = { ayahs[it].id },
+                                    count = displayedAyahs.size,
+                                    key = { displayedAyahs[it].id },
                                     contentType = { "ayah_jump_chip" }
                                 ) { index ->
-                                    val ayah = ayahs[index]
+                                    val ayah = displayedAyahs[index]
                                     AssistChip(
                                         onClick = {
                                             coroutineScope.launch {
@@ -642,7 +701,7 @@ private fun SurahAyahReaderPane(
                         }
                     }
 
-                    if (ayahs.size > 1) {
+                    if (displayedAyahs.size > 1) {
                         LinearProgressIndicator(
                             progress = { surahProgress },
                             color = MaterialTheme.colorScheme.primary,
@@ -674,11 +733,20 @@ private fun SurahAyahReaderPane(
                     }
                 }
 
-                items(ayahs, key = { it.id }, contentType = { "quran_ayah_card" }) { ayah ->
+                items(displayedAyahs, key = { it.id }, contentType = { "quran_ayah_card" }) { ayah ->
+                    val utteranceKey = "ayah_${ayah.id}"
                     QuranAyahCard(
                         ayah = ayah,
                         preferences = preferences,
                         isHighlighted = highlightedAyahNumber == ayah.ayahNumber,
+                        isSpeaking = speechReader.activeItemId == utteranceKey,
+                        onSpeakClick = {
+                            speechReader.toggleSpeak(
+                                itemId = utteranceKey,
+                                titleBn = "সূরা ${ayah.surahNameBn}, আয়াত ${ayah.ayahNumber.toBanglaDigits()}",
+                                banglaText = ayah.banglaTranslation
+                            )
+                        },
                         modifier = Modifier.widthIn(max = 780.dp)
                     )
                 }
@@ -839,6 +907,8 @@ fun QuranAyahCard(
     ayah: AyahEntity,
     preferences: ReaderPreferences,
     isHighlighted: Boolean = false,
+    isSpeaking: Boolean = false,
+    onSpeakClick: (() -> Unit)? = null,
     onAyahClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -897,6 +967,21 @@ fun QuranAyahCard(
                 }
 
                 Row {
+                    if (onSpeakClick != null) {
+                        IconButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSpeakClick()
+                            },
+                            modifier = Modifier.testTag("speak_ayah_button_${ayah.id}")
+                        ) {
+                            Icon(
+                                imageVector = if (isSpeaking) Icons.Default.StopCircle else Icons.AutoMirrored.Filled.VolumeUp,
+                                contentDescription = if (isSpeaking) "অডিও পাঠ বন্ধ করুন" else "আয়াতের অনুবাদ শুনুন",
+                                tint = if (isSpeaking) GoldAccent else MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                     IconButton(onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         copyAyahToClipboard(context, ayah)
@@ -950,6 +1035,7 @@ fun QuranAyahCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            val banglaAlign = if (preferences.justifyBanglaText) TextAlign.Justify else TextAlign.Start
             SelectionContainer {
                 Text(
                     text = ayah.banglaTranslation,
@@ -957,8 +1043,11 @@ fun QuranAyahCard(
                         fontFamily = preferences.banglaFontStyle.fontFamily,
                         fontSize = preferences.banglaFontSizeSp.sp,
                         lineHeight = (preferences.banglaFontSizeSp * preferences.lineHeightMultiplier).sp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = banglaAlign,
+                        lineBreak = LineBreak.Paragraph
+                    ),
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
